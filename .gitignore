@@ -36,3 +36,12 @@ packaging/*/BUILDROOT/*
 
 .vscode
 .vscode/*
+# Gas City / Beads runtime state
+.gc/events.jsonl
+.gc/nudges/
+.gc/runtime/
+.gc/sessions/
+.gc/worktrees/
+.dolt-backup/
+.beads/dolt-backup-state.json
+.beads.gate.lock
