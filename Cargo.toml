@@ -30,6 +30,7 @@ k8s-sync = { version = "0.2.3", optional = true }
 hyper = { version = "0.14", features = ["full"], optional = true }
 tokio = { version = "1.26.0", features = ["full"], optional = true }
 opentelemetry-proto = { version = "0.33", features = ["gen-tonic", "metrics"], optional = true }
+tonic = { version = "0.14", default-features = false, features = ["channel"], optional = true }
 sysinfo = { version = "0.28.3" }
 isahc = { version = "1.7.2", optional = true }
 ctrlc = { version = "3.4", features = ["termination"] }
@@ -70,4 +71,4 @@ containers = ["docker-sync", "k8s-sync"]
 warpten = ["warp10"]
 prometheuspush = ["isahc"]
 qemu = []
-otlp = ["opentelemetry-proto", "tokio"]
+otlp = ["opentelemetry-proto", "tonic", "tokio"]

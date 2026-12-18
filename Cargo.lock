@@ -2085,6 +2085,7 @@ dependencies = [
  "sysinfo",
  "time 0.3.20",
  "tokio",
+ "tonic",
  "warp10",
  "windows 0.27.0",
  "windows-service",
