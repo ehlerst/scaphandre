@@ -4,6 +4,8 @@
 //! needed to implement an exporter.
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "otlp")]
+pub mod otlp;
 #[cfg(feature = "prometheus")]
 pub mod prometheus;
 #[cfg(feature = "prometheuspush")]
@@ -66,6 +68,7 @@ pub struct Metric {
     timestamp: Duration,
 }
 
+#[derive(Clone)]
 enum MetricValueType {
     // IntSigned(i64),
     // Float(f32),

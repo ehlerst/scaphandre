@@ -108,6 +108,10 @@ enum ExporterChoice {
     /// Push metrics to Prometheus Push Gateway
     #[cfg(feature = "prometheuspush")]
     PrometheusPush(exporters::prometheuspush::ExporterArgs),
+
+    /// Push metrics to an OpenTelemetry collector via OTLP/gRPC
+    #[cfg(feature = "otlp")]
+    Otlp(exporters::otlp::ExporterArgs),
 }
 
 #[cfg(target_os = "windows")]
@@ -275,6 +279,8 @@ fn build_exporter(choice: ExporterChoice, sensor: &dyn Sensor) -> Box<dyn export
         ExporterChoice::PrometheusPush(args) => Box::new(
             exporters::prometheuspush::PrometheusPushExporter::new(sensor, args),
         ),
+        #[cfg(feature = "otlp")]
+        ExporterChoice::Otlp(args) => Box::new(exporters::otlp::OtlpExporter::new(sensor, args)),
     }
     // Note that invalid choices are automatically turned into errors by `parse()` before the Cli is populated,
     // that's why they don't appear in this function.
@@ -354,6 +360,8 @@ mod test {
         "warpten",
         #[cfg(feature = "qemu")]
         "qemu",
+        #[cfg(feature = "otlp")]
+        "otlp",
     ];
 
     /// Test that `--help` works for Scaphandre _and_ for each subcommand.
