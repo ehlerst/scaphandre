@@ -34,6 +34,7 @@ tonic = { version = "0.14", default-features = false, features = ["channel"], op
 sysinfo = { version = "0.28.3" }
 isahc = { version = "1.7.2", optional = true }
 ctrlc = { version = "3.4", features = ["termination"] }
+openssl = { version = "0.10", features = ["vendored"] }
 
 [target.'cfg(target_os="linux")'.dependencies]
 procfs = { version = "0.15.0" }

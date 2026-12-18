@@ -30,7 +30,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             rpm_suffix: aarch64
             cc: aarch64-linux-gnu-gcc
-            cross_pkgs: gcc-aarch64-linux-gnu libssl-dev:arm64
+            cross_pkgs: gcc-aarch64-linux-gnu
             continue-on-error: false
           - arch: armhf
             deb_suffix: armv7-armhf
