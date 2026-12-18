@@ -90,6 +90,7 @@ jobs:
           elif [ -n "${{ matrix.cc }}" ]; then
             export "CARGO_TARGET_${TARGET_UPPER}_LINKER=${{ matrix.cc }}"
           fi
+          export CFLAGS_armv7_unknown_linux_gnueabihf="-D_FILE_OFFSET_BITS=64"
           cargo build --release --target ${{ matrix.target }}
 
       - name: Strip binary
