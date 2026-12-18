@@ -1,0 +1,236 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  BINARY_NAME: scaphandre
+  DEB_PACKAGE: scaphandre
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            deb_suffix: amd64
+            target: x86_64-unknown-linux-gnu
+            rpm_suffix: x86_64
+            cc: ""
+            cross_pkgs: libssl-dev pkg-config
+            continue-on-error: false
+          - arch: arm64
+            deb_suffix: arm64
+            target: aarch64-unknown-linux-gnu
+            rpm_suffix: aarch64
+            cc: aarch64-linux-gnu-gcc
+            cross_pkgs: gcc-aarch64-linux-gnu libssl-dev:arm64
+            continue-on-error: false
+          - arch: armhf
+            deb_suffix: armv7-armhf
+            target: armv7-unknown-linux-gnueabihf
+            rpm_suffix: ""
+            cc: arm-linux-gnueabihf-gcc
+            cross_pkgs: gcc-arm-linux-gnueabihf
+            continue-on-error: false
+          # Musl (static) targets — continue-on-error since scaphandre
+          # depends on openssl/isahc which can be difficult to cross.
+          - arch: amd64
+            deb_suffix: amd64-musl
+            target: x86_64-unknown-linux-musl
+            rpm_suffix: ""
+            cc: ""
+            cross_pkgs: musl-tools
+            linker: rust-lld
+            continue-on-error: true
+          - arch: arm64
+            deb_suffix: arm64-musl
+            target: aarch64-unknown-linux-musl
+            rpm_suffix: ""
+            cc: ""
+            cross_pkgs: ""
+            linker: rust-lld
+            continue-on-error: true
+          - arch: armhf
+            deb_suffix: armv6-armhf-musl
+            target: arm-unknown-linux-musleabihf
+            rpm_suffix: ""
+            cc: ""
+            cross_pkgs: ""
+            linker: rust-lld
+            continue-on-error: true
+    continue-on-error: ${{ matrix.continue-on-error }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev rpm
+          if [ -n "${{ matrix.cross_pkgs }}" ]; then
+            sudo apt-get install -y ${{ matrix.cross_pkgs }}
+          fi
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: |
+          TARGET_UPPER=$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')
+          if [ -n "${{ matrix.linker }}" ]; then
+            export "CARGO_TARGET_${TARGET_UPPER}_LINKER=${{ matrix.linker }}"
+          elif [ -n "${{ matrix.cc }}" ]; then
+            export "CARGO_TARGET_${TARGET_UPPER}_LINKER=${{ matrix.cc }}"
+          fi
+          cargo build --release --target ${{ matrix.target }}
+
+      - name: Strip binary
+        run: |
+          BINARY="target/${{ matrix.target }}/release/$BINARY_NAME"
+          if [ -n "${{ matrix.cc }}" ]; then
+            CC="${{ matrix.cc }}"
+            STRIP_TOOL="${CC%-gcc}-strip"
+          else
+            STRIP_TOOL="strip"
+          fi
+          "$STRIP_TOOL" "$BINARY" || strip "$BINARY" || true
+
+      - name: Compute version (split pre-release suffix for RPM)
+        id: version
+        run: |
+          RAW="${GITHUB_REF_NAME#v}"
+          # Strip leading 'v' if present, then parse.
+          if echo "$RAW" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            BASE=$(echo "$RAW" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+            PREREL=$(echo "$RAW" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+//')
+          else
+            BASE="0.0.0"
+            PREREL=""
+          fi
+
+          if [ -z "$PREREL" ]; then
+            RPM_VERSION="$BASE"
+            RPM_RELEASE="1"
+          else
+            # Strip leading '-' or '.' from pre-release suffix.
+            PREREL_CLEAN=$(echo "$PREREL" | sed 's/^[-.]//')
+            RPM_VERSION="$BASE"
+            RPM_RELEASE="0.${PREREL_CLEAN}"
+          fi
+
+          echo "version=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "rpm_version=${RPM_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "rpm_release=${RPM_RELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Package .deb
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+
+          DEB_ROOT="deb-root"
+          mkdir -p "$DEB_ROOT/DEBIAN"
+          mkdir -p "$DEB_ROOT/usr/bin"
+          mkdir -p "$DEB_ROOT/usr/lib/systemd/system"
+
+          cp "target/${{ matrix.target }}/release/$BINARY_NAME" "$DEB_ROOT/usr/bin/"
+          cp "systemd/scaphandre.service" "$DEB_ROOT/usr/lib/systemd/system/"
+
+          MAINTAINER="${GITHUB_ACTOR} <${GITHUB_ACTOR}@users.noreply.github.com>"
+          sed -e "s|@VERSION@|$VERSION|g" \
+              -e "s|@ARCH@|${{ matrix.arch }}|g" \
+              -e "s|@MAINTAINER@|$MAINTAINER|g" \
+              -e "s|@REPOSITORY@|${GITHUB_REPOSITORY}|g" \
+              "packaging/deb/control" > "$DEB_ROOT/DEBIAN/control"
+
+          cp "packaging/deb/postinst" "$DEB_ROOT/DEBIAN/postinst"
+          chmod 755 "$DEB_ROOT/DEBIAN/postinst"
+          cp "packaging/deb/prerm" "$DEB_ROOT/DEBIAN/prerm"
+          chmod 755 "$DEB_ROOT/DEBIAN/prerm"
+
+          DEB_FILE="${DEB_PACKAGE}_${VERSION}_${{ matrix.deb_suffix }}.deb"
+          dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DEB_FILE"
+
+      - name: Package .rpm
+        run: |
+          if [ -z "${{ matrix.rpm_suffix }}" ]; then
+            echo "No RPM built for this architecture; skipping."
+            exit 0
+          fi
+
+          RPM_TOP="$(mktemp -d)"
+          mkdir -p "$RPM_TOP/SOURCES"
+          cp "target/${{ matrix.target }}/release/$BINARY_NAME" "$RPM_TOP/SOURCES/$BINARY_NAME"
+          cp "systemd/$BINARY_NAME.service" "$RPM_TOP/SOURCES/$BINARY_NAME.service"
+
+          rpmbuild -bb \
+            --target "${{ matrix.rpm_suffix }}" \
+            --define "_topdir $RPM_TOP" \
+            --define "version ${{ steps.version.outputs.rpm_version }}" \
+            --define "release ${{ steps.version.outputs.rpm_release }}" \
+            "packaging/rpm/$BINARY_NAME.spec"
+
+          mv "$RPM_TOP/RPMS/${{ matrix.rpm_suffix }}/"*.rpm .
+          rm -rf "$RPM_TOP"
+
+      - name: Package tarball
+        run: |
+          REF_NAME="${GITHUB_REF_NAME}"
+          ARCHIVE="${BINARY_NAME}-${REF_NAME}-${{ matrix.target }}.tar.gz"
+          tar -czf "$ARCHIVE" -C "target/${{ matrix.target }}/release" "$BINARY_NAME"
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.deb_suffix }}
+          if-no-files-found: error
+          path: |
+            ${{ env.DEB_PACKAGE }}_*_${{ matrix.deb_suffix }}.deb
+            ${{ env.BINARY_NAME }}-*-${{ matrix.target }}.tar.gz
+            ${{ env.BINARY_NAME }}-*-${{ matrix.target }}.tar.gz.sha256
+
+      - name: Upload RPM artifact
+        if: ${{ matrix.rpm_suffix != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-rpm-${{ matrix.rpm_suffix }}
+          if-no-files-found: error
+          path: |
+            ${{ env.BINARY_NAME }}-*.${{ matrix.rpm_suffix }}.rpm
+
+  release:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: |
+          find artifacts/ -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.tar.gz" -o -name "*.sha256" \) | sort
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.deb
+            artifacts/*.rpm
+            artifacts/*.tar.gz
+            artifacts/*.sha256
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false

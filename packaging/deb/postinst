@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+systemctl daemon-reload || true
+systemctl enable scaphandre.service || true
+exit 0

@@ -1,0 +1,9 @@
+Package: scaphandre
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Description: Electric power/energy consumption monitoring agent
+Depends: systemd
+Section: utils
+Priority: optional
+Homepage: https://github.com/@REPOSITORY@

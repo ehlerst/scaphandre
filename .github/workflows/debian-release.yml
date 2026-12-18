@@ -16,6 +16,7 @@ on:
 jobs:
   create_debian_pkg_with_tag:
     name: Create Debian package associated to version tag
+    if: github.repository_owner == 'hubblo-org'
     runs-on: ubuntu-latest
     outputs:
       deb13output: ${{ steps.deb13pkgname.outputs.deb13pkg }}
@@ -50,7 +51,8 @@ jobs:
         cd target
         s3cmd --access_key="${{ secrets.S3_ACCESS_KEY_ID }}" --secret_key="${{ secrets.S3_SECRET_ACCESS_KEY }}" --region="fr-par" --acl-public --host="s3.fr-par.scw.cloud" --host-bucket="%(bucket).s3.fr-par.scw.cloud" put ${{ steps.deb13pkgname.outputs.deb13pkg }} s3://scaphandre/x86_64/
   deb13-container-install-scaphandre:
-    name: Create Debian  container and install scaphandre with URL
+    name: Create Debian container and install scaphandre with URL
+    if: github.repository_owner == 'hubblo-org'
     needs: create_debian_pkg_with_tag
     runs-on: ubuntu-latest
     env:
