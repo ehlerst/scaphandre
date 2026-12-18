@@ -8,6 +8,7 @@ use crate::sensors::{Sensor, Topology};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::time::Duration;
+use tonic::transport::Endpoint;
 
 use opentelemetry_proto::tonic::collector::metrics::v1::{
     ExportMetricsServiceRequest, metrics_service_client::MetricsServiceClient,
@@ -78,18 +79,20 @@ impl Exporter for OtlpExporter {
         let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
 
         rt.block_on(async {
-            let mut client = loop {
-                match MetricsServiceClient::connect(self.args.endpoint.clone()).await {
-                    Ok(c) => break c,
-                    Err(e) => {
-                        warn!(
-                            "Failed to connect to OTLP endpoint: {}. Retrying in {}s...",
-                            e, self.args.step
-                        );
-                        tokio::time::sleep(Duration::from_secs(self.args.step)).await;
-                    }
+            let endpoint = match Endpoint::from_shared(self.args.endpoint.clone()) {
+                Ok(ep) => ep
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(10))
+                    .tcp_keepalive(Some(Duration::from_secs(60)))
+                    .http2_keep_alive_interval(Duration::from_secs(30))
+                    .keep_alive_timeout(Duration::from_secs(10))
+                    .keep_alive_while_idle(true),
+                Err(e) => {
+                    error!("Invalid OTLP endpoint {}: {}", self.args.endpoint, e);
+                    return;
                 }
             };
+            let mut client = MetricsServiceClient::new(endpoint.connect_lazy());
 
             let mut metric_generator = MetricGenerator::new(
                 self.topo.clone(),
