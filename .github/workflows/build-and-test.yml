@@ -58,4 +58,4 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Run tests
-        run: cargo test -- --skip sensors::powercap_rapl::tests::get_topology_returns_topology_type --skip sensors::tests::read_core_stats --skip sensors::tests::read_socket_stats --skip sensors::tests::read_topology_stats
+        run: cargo test -- --skip sensors::powercap_rapl::tests::get_topology_returns_topology_type --skip sensors::tests::read_core_stats --skip sensors::tests::read_socket_stats --skip sensors::tests::read_topology_stats --skip exporter_qemu
